@@ -8,6 +8,30 @@
 nmon is a curses performance monitor that can also record statistics to a CSV file
 (readable by the nmon analyser spreadsheets).
 
+![nmon running on NetBSD 11.1: top processes view](docs/screenshots/top-processes.png)
+
+## Screenshots
+
+All captured from nmon 16s running natively on NetBSD 11.1 (amd64, VMware guest).
+
+### Top processes with full command lines (`t`, then `u`)
+
+![Top processes with full arguments](docs/screenshots/top-full-arguments.png)
+
+Command lines come straight from the kernel (`KERN_PROC_ARGS`), so there is no dependency on `ps`.
+
+### CPU, memory and disk
+
+| | |
+|---|---|
+| ![CPU utilisation per core](docs/screenshots/cpu.png) | ![Memory and swap](docs/screenshots/memory.png) |
+| CPU utilisation per core (`c`) | Memory and swap (`m`) |
+
+![Disk I/O](docs/screenshots/disk.png)
+
+Disk statistics (`d`) are taken from `hw.iostats`. As in the Linux original, the partition-like
+entries (`dk0`, `dk1`) have no per-device busy value.
+
 ## Status
 
 Tested on **NetBSD 11.1 / amd64**, with the base-system compiler (GCC 12.5) and the native curses library.
@@ -68,12 +92,3 @@ The Linux code paths are unchanged, but this port has **not** been build-tested 
 
 GNU General Public License, version 3 or (at your option) any later version, the same as nmon.
 See [LICENSE](LICENSE). The original copyright of Nigel Griffiths is kept in the source headers.
-
----
-
-## Resumo em português
-
-Port **não oficial** do nmon 16s para **NetBSD** (testado no NetBSD 11.1, amd64), sem depender de
-ncurses, pkgsrc ou root. A camada `nbsd_compat.h` emula os arquivos `/proc` do Linux a partir de
-`sysctl`, e o restante do nmon fica intacto. Para compilar: `make -f Makefile.netbsd`.
-Licença GPLv3 ou posterior, igual ao nmon original.
