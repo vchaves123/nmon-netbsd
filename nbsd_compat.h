@@ -354,6 +354,83 @@ static FILE *nb_gen_vmstat(void)
 
 /* ---- /proc/cpuinfo and /proc/version ----------------------------- */
 
+/*
+ * CPU topology.  NetBSD has no sysctl for it, but the kernel prints
+ * "cpuN: node X, package P, core C, smt S" at boot, and rc saves that in
+ * /var/run/dmesg.boot.  Parse that (falling back to dmesg(8)); if nothing
+ * is found, assume one chip with every CPU as a core and no SMT.
+ */
+#define NB_TOPO_MAX 256
+static int nb_tp[NB_TOPO_MAX], nb_tc[NB_TOPO_MAX];
+static int nb_topo_state = 0;	/* 0 = not read yet, 1 = found, -1 = none */
+
+static void nb_topo_scan(FILE *fp)
+{
+    char line[512], *q;
+    int c, p, k, s;
+
+    while (fgets(line, sizeof(line), fp) != NULL) {
+	for (q = line; (q = strstr(q, "cpu")) != NULL; q += 3) {
+	    if (sscanf(q, "cpu%d: node %*d, package %d, core %d, smt %d",
+		       &c, &p, &k, &s) == 4) {
+		if (c >= 0 && c < NB_TOPO_MAX) {
+		    nb_tp[c] = p;
+		    nb_tc[c] = k;
+		    nb_topo_state = 1;
+		}
+		break;
+	    }
+	}
+    }
+}
+
+static void nb_topology_for(int cpu, int ncpu, int *pkg, int *sib, int *cor)
+{
+    int j, k, seen;
+
+    if (nb_topo_state == 0) {
+	FILE *fp = fopen("/var/run/dmesg.boot", "r");
+
+	if (fp != NULL) {
+	    nb_topo_scan(fp);
+	    fclose(fp);
+	}
+	if (nb_topo_state == 0) {
+	    fp = popen("/sbin/dmesg 2>/dev/null", "r");
+	    if (fp != NULL) {
+		nb_topo_scan(fp);
+		pclose(fp);
+	    }
+	}
+	if (nb_topo_state == 0)
+	    nb_topo_state = -1;
+    }
+    if (nb_topo_state < 0 || cpu >= NB_TOPO_MAX) {
+	*pkg = 0;
+	*sib = ncpu;
+	*cor = ncpu;
+	return;
+    }
+    *pkg = nb_tp[cpu];
+    *sib = 0;
+    *cor = 0;
+    for (j = 0; j < ncpu && j < NB_TOPO_MAX; j++) {
+	if (nb_tp[j] != nb_tp[cpu])
+	    continue;
+	(*sib)++;
+	seen = 0;
+	for (k = 0; k < j; k++)
+	    if (nb_tp[k] == nb_tp[cpu] && nb_tc[k] == nb_tc[j])
+		seen = 1;
+	if (!seen)
+	    (*cor)++;
+    }
+    if (*sib < 1)
+	*sib = 1;
+    if (*cor < 1)
+	*cor = 1;
+}
+
 static FILE *nb_gen_cpuinfo(void)
 {
     FILE *f = tmpfile();
@@ -362,6 +439,7 @@ static FILE *nb_gen_cpuinfo(void)
     uint64_t tsc = 0;
     size_t len;
     int i, ncpu = nb_ncpu();
+    int pkg, sib, cor;
 
     if (f == NULL)
 	return NULL;
@@ -386,11 +464,10 @@ static FILE *nb_gen_cpuinfo(void)
 	fprintf(f, "model name\t: %s\n", brand);
 	fprintf(f, "cpu MHz\t\t: %.3f\n", (double) tsc / 1.0e6);
 	fprintf(f, "bogomips\t: %.2f\n", (double) tsc / 1.0e6 * 2.0);
-	/* The kernel does not report topology; assume one chip with ncpu
-	 * cores and no SMT. Offsets match what nmon parses. */
-	fprintf(f, "physical id\t: 0\n");
-	fprintf(f, "siblings\t: %d\n", ncpu);
-	fprintf(f, "cpu cores\t: %d\n", ncpu);
+	nb_topology_for(i, ncpu, &pkg, &sib, &cor);
+	fprintf(f, "physical id\t: %d\n", pkg);
+	fprintf(f, "siblings\t: %d\n", sib);
+	fprintf(f, "cpu cores\t: %d\n", cor);
 	fprintf(f, "\n");
     }
     rewind(f);
