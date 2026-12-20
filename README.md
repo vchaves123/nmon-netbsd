@@ -14,6 +14,13 @@ nmon is a curses performance monitor that can also record statistics to a CSV fi
 
 All captured from nmon 16s running natively on NetBSD 11.1 (amd64, VMware guest).
 
+### Welcome screen
+
+![nmon welcome screen on NetBSD](docs/screenshots/welcome.png)
+
+Press `h` for help, or a key to toggle each statistic. The `lscpu` figures stay at 0 because
+that is a Linux-only command, as in the original nmon.
+
 ### Top processes with full command lines (`t`, then `u`)
 
 ![Top processes with full arguments](docs/screenshots/top-full-arguments.png)
