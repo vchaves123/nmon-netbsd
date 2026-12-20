@@ -1,0 +1,19 @@
+# nmon 16s for NetBSD (uses the base-system curses, no ncurses needed)
+# build:   make -f Makefile.netbsd
+# install: su root -c 'make -f Makefile.netbsd install'
+CFLAGS  += -O2 -Wno-unused -Wno-parentheses -Wno-format-truncation
+CFLAGS  += -DX86
+LDLIBS  = -lcurses -lm
+PREFIX  ?= /usr/local
+
+all: nmon
+
+nmon: nmon_nb.c nbsd_compat.h
+	$(CC) $(CFLAGS) -o nmon nmon_nb.c $(LDLIBS)
+
+install: nmon
+	install -d $(PREFIX)/bin
+	install -m 755 nmon $(PREFIX)/bin/nmon
+
+clean:
+	rm -f nmon

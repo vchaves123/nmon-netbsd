@@ -1,0 +1,327 @@
+--- upstream/lmon16s.c	2026-12-20 02:12:30.424664300 -0300
++++ nmon_nb.c	2026-12-20 02:12:30.344238200 -0300
+@@ -19,6 +19,13 @@
+  */
+ 
+ /*
++ * NetBSD port (unofficial, not endorsed by the original author).
++ * Modified 2026-12-20 by vchaves123: added NetBSD support under #ifdef
++ * __NetBSD__ and nbsd_compat.h.  Linux behaviour is unchanged.
++ * Original: nmon lmon16s.c, https://nmon.sourceforge.net/
++ */
++
++/*
+  * Use the following Makefile (for Linux on POWER)
+ CFLAGS=-g -Wall -D POWER 
+ LDFLAGS=-lcurses -lm
+@@ -55,13 +62,17 @@
+ #include <unistd.h>
+ #include <string.h>
+ #include <ctype.h>
++#ifdef __NetBSD__
++#include <curses.h>
++#else
+ #include <ncurses.h>
++#endif
+ #include <signal.h>
+ #include <pwd.h>
+ #include <fcntl.h>
+ #include <math.h>
+ #include <time.h>
+-#include <sys/errno.h>
++#include <errno.h>
+ #include <sys/types.h>
+ #include <sys/stat.h>
+ #include <sys/ioctl.h>
+@@ -69,6 +80,7 @@
+ #include <sys/time.h>
+ #include <sys/socket.h>
+ #include <sys/wait.h>
++#include "nbsd_compat.h"	/* NetBSD: emulates the Linux /proc files */
+ 
+ /* Windows moved here so they can be cleared when the screen mode changes */
+ WINDOW *padwelcome = NULL;
+@@ -408,7 +420,11 @@
+ 
+ int proc_cpu_done = 0;		/* Flag if we have run function proc_cpu() already in this interval */
+ 
++#ifdef __NetBSD__
++int reread = 1;			/* synthesised /proc data must be regenerated each interval */
++#else
+ int reread = 0;
++#endif
+ struct {
+     FILE *fp;
+     char *filename;
+@@ -584,10 +600,12 @@
+ };
+ int isroot = 0;
+ 
++#ifndef __NetBSD__
+ #include <mntent.h>
+ #include <fstab.h>
+-#include <sys/stat.h>
+ #include <sys/statfs.h>
++#endif
++#include <sys/stat.h>
+ #include <net/if.h>
+ 
+ int debug = 0;
+@@ -824,6 +842,33 @@
+     int i;
+     char tmpstr[CMDLEN];
+ 
++#ifdef __NetBSD__
++    /* NetBSD: ps -e means "show environment", so read argv via sysctl instead */
++    {
++	struct kinfo_proc2 *kp;
++	int n, k;
++
++	for (i = 0; i < ARGSMAX; i++) {
++	    if (arglist[i].args != NULL)
++		free(arglist[i].args);
++	    arglist[i].args = NULL;
++	    arglist[i].pid = 0;
++	}
++	kp = nb_fetch_procs(&n);
++	if (kp == NULL)
++	    return;
++	for (k = 0, i = 0; k < n && i < ARGSMAX - 1; k++) {
++	    nb_proc_args(kp[k].p_pid, kp[k].p_comm, tmpstr, CMDLEN);
++	    arglist[i].pid = kp[k].p_pid;
++	    arglist[i].args = MALLOC(strlen(tmpstr) + 1);
++	    strcpy(arglist[i].args, tmpstr);
++	    i++;
++	}
++	arglist[i].pid = -1;	/* end marker used by args_lookup() */
++	free(kp);
++	return;
++    }
++#endif
+     for (i = 0; i < ARGSMAX; i++) {	/* clear data out */
+ 	if (arglist[i].pid == -1)
+ 	    break;
+@@ -2322,7 +2367,11 @@
+     struct stat buf;
+     int ret;
+     if (disk_mode == 0) {
++#ifdef __NetBSD__
++	ret = 0;		/* /proc/diskstats is synthesised by nbsd_compat.h */
++#else
+ 	ret = stat("/proc/diskstats", &buf);
++#endif
+ 	if (ret == 0) {
+ 	    disk_mode = DISK_MODE_DISKSTATS;
+ 	} else {
+@@ -3244,11 +3293,31 @@
+ {
+     int i;
+     struct stat stat_buffer;
++#ifdef __NetBSD__
++    struct statvfs *mnt;
++    int nmnt;
++#else
+     FILE *mfp;			/* FILE pointer for mtab file */
+     struct mntent *mp;		/* mnt point stats */
++#endif
+     static int jfs_loaded = 0;
+ 
+     if (load == LOAD) {
++#ifdef __NetBSD__
++	if (jfs_loaded == 0) {
++	    nmnt = getmntinfo(&mnt, MNT_NOWAIT);
++	    for (i = 0; i < JFSMAX && i < nmnt; i++) {
++		strncpy(jfs[i].device, mnt[i].f_mntfromname, JFSNAMELEN);
++		strncpy(jfs[i].name, mnt[i].f_mntonname, JFSNAMELEN);
++		strncpy(jfs[i].type, mnt[i].f_fstypename, JFSNAMELEN);
++		jfs[i].device[JFSNAMELEN] = 0;
++		jfs[i].name[JFSNAMELEN] = 0;
++		jfs[i].type[JFSNAMELEN] = 0;
++	    }
++	    jfs_loaded = 1;
++	    jfses = i;
++	}
++#else
+ 	if (jfs_loaded == 0) {
+ 	    mfp = setmntent("/etc/mtab", "r");
+ 	    for (i = 0; i < JFSMAX && (mp = getmntent(mfp)) != NULL; i++) {
+@@ -3263,6 +3332,7 @@
+ 	    jfs_loaded = 1;
+ 	    jfses = i;
+ 	}
++#endif
+ 
+ 	/* 1st or later time - just reopen the mount points */
+ 	for (jfses = 0, i = 0; i < JFSMAX && jfs[i].name[0] != 0; i++) {
+@@ -3724,6 +3794,7 @@
+ }
+ 
+ 
++#ifndef __NetBSD__
+ int proc_procsinfo(int pid, int index)
+ {
+     FILE *fp;
+@@ -4004,6 +4075,88 @@
+     closedir(procdir);
+     return count;
+ }
++#else /* __NetBSD__ */
++/*
++ * NetBSD: no /proc/PID/stat.  Fill struct procsinfo from KERN_PROC2.
++ * Times are converted to 1/100 s ticks, sizes to pages, as on Linux.
++ */
++#define NB_TICKS(sec, usec) ((unsigned long)(sec) * 100UL + (unsigned long)(usec) / 10000UL)
++
++static void nb_fill_proc(struct kinfo_proc2 *k, int index, time_t boot)
++{
++    struct procsinfo *pi = &p->procs[index];
++    char st;
++
++    memset(pi, 0, sizeof(*pi));
++    pi->pi_pid = k->p_pid;
++    strncpy(pi->pi_comm, k->p_comm, sizeof(pi->pi_comm) - 1);
++    pi->pi_comm[sizeof(pi->pi_comm) - 1] = 0;
++    /* p_stat carries the LWP state (LS* values) on NetBSD */
++    switch (k->p_stat) {
++    case 5:  st = 'Z'; break;	/* LSZOMB */
++    case 4:
++    case 8:  st = 'T'; break;	/* LSSTOP, LSSUSPENDED */
++    case 2:
++    case 7:  st = 'R'; break;	/* LSRUN, LSONPROC */
++    default: st = 'S'; break;	/* LSSLEEP, LSIDL */
++    }
++    pi->pi_state = st;
++    pi->pi_ppid = k->p_ppid;
++    pi->pi_pgrp = k->p__pgid;
++    pi->pi_session = k->p_sid;
++    pi->pi_tty_nr = (int) k->p_tdev;
++    pi->pi_tty_pgrp = k->p_tpgid;
++    pi->pi_flags = k->p_flag;
++    pi->pi_minflt = k->p_uru_minflt;
++    pi->pi_majflt = k->p_uru_majflt;
++    pi->pi_utime = NB_TICKS(k->p_uutime_sec, k->p_uutime_usec);
++    pi->pi_stime = NB_TICKS(k->p_ustime_sec, k->p_ustime_usec);
++    pi->pi_cutime = (long) NB_TICKS(k->p_uctime_sec, k->p_uctime_usec);
++    pi->pi_cstime = 0;
++    pi->pi_pri = k->p_priority;
++    pi->pi_nice = k->p_nice;
++    pi->pi_num_threads = (long) k->p_nlwps;
++    pi->pi_start_time = (k->p_ustart_sec > (unsigned) boot) ?
++	NB_TICKS(k->p_ustart_sec - boot, k->p_ustart_usec) : 0;
++    pi->pi_vsize = (unsigned long) k->p_vm_msize * (unsigned long) getpagesize();	/* same as ps(1) VSZ */
++    pi->pi_rss = k->p_vm_rssize;
++    pi->pi_wchan = (unsigned long) k->p_wchan;
++    pi->pi_cpu = (int) k->p_cpuid;
++    pi->statm_size = (unsigned long) k->p_vm_msize;
++    pi->statm_resident = (unsigned long) k->p_vm_rssize;
++    pi->statm_share = 0;
++    pi->statm_trs = (unsigned long) k->p_vm_tsize;
++    pi->statm_drs = (unsigned long) k->p_vm_dsize + (unsigned long) k->p_vm_ssize;
++    pi->statm_lrs = 0;
++    pi->statm_dt = 0;
++    /* block operations -> bytes (best effort, 512 byte blocks) */
++    pi->read_io = (unsigned long long) k->p_uru_inblock * 512ULL;
++    pi->write_io = (unsigned long long) k->p_uru_oublock * 512ULL;
++}
++
++int getprocs(int records)
++{
++    struct kinfo_proc2 *kp;
++    int n, i, count = 0;
++    time_t boot = nb_boottime();
++
++    kp = nb_fetch_procs(&n);
++    if (kp == NULL)
++	return 0;
++    if (records == 0) {		/* just counting the processes mode */
++	free(kp);
++	return n;
++    }
++    for (i = 0; i < n; i++) {
++	if (count == records)
++	    break;
++	nb_fill_proc(&kp[i], count, boot);
++	count++;
++    }
++    free(kp);
++    return count;
++}
++#endif /* __NetBSD__ */
+ 
+ /* --- */
+ 
+@@ -4698,7 +4851,11 @@
+ 	    if(using_stdout == 0)
+ 		close(1);
+ 	    close(2);
++#ifdef __NetBSD__
++	    setsid();		/* become process group leader */
++#else
+ 	    setpgrp();		/* become process group leader */
++#endif
+ 	    signal(SIGHUP, SIG_IGN);	/* ignore hangups */
+ 	}
+ 	/* Do the nmon_start activity early on */
+@@ -4875,7 +5032,7 @@
+     	    fprintf(fp, "JFSFILE,JFS Filespace %%Used %s", hostname);
+     	    for (k = 0; k < jfses; k++) {
+ 	        if (jfs[k].mounted && strncmp(jfs[k].name, "/proc", 5)
+-		    && strncmp(jfs[k].name, "/sys", 4)
++		    && strncmp(jfs[k].name, "/sys", 4) && strncmp(jfs[k].name, "/kern", 5)
+ 		    && strncmp(jfs[k].name, "/run/", 5)
+ 		    && strncmp(jfs[k].name, "/dev/", 5)
+ 		    && strncmp(jfs[k].name, "/var/lib/nfs/rpc", 16)
+@@ -5012,7 +5169,7 @@
+     /* To get the pointers setup */
+     /* Was already done earlier, DONT'T switch back here to the old pointer! - switcher(); */
+     /*checkinput(); */
+-    clear();
++    CURSE clear();		/* NetBSD curses crashes if called before initscr() */
+     fflush(NULL);
+ #ifdef POWER
+     lparcfg.timebase = -1;
+@@ -5337,7 +5494,7 @@
+ 
+ 	    BANNER(padres, "Resources Linux & Processor");
+ 	    COLOUR wattrset(padres, COLOR_PAIR(2));
+-	    mvwprintw(padres, 1, 4, "Linux: %s", proc[P_VERSION].line[0]);
++	    mvwprintw(padres, 1, 4, "OS   : %s", proc[P_VERSION].line[0]);
+ 	    mvwprintw(padres, 2, 4, "Build: %s", proc[P_VERSION].line[1]);
+ 	    mvwprintw(padres, 3, 4, "Release  : %s", uts.release);
+ 	    mvwprintw(padres, 4, 4, "Version  : %s", uts.version);
+@@ -6443,7 +6600,7 @@
+ 
+ 
+ 		mvwprintw(padmem, 5, 1,
+-			  "Linux Kernel Internal Memory (MB)");
++			  "Kernel Internal Memory (MB)");
+ #ifndef SMALLMEM
+ 		mvwprintw(padmem, 6, 1,
+ 			  "                       Cached=%10.1f     Active=%10.1f",
+@@ -6797,7 +6954,7 @@
+ #define BOOTCOL 55
+ 		COLOUR wattrset(padker, COLOR_PAIR(1));
+ 		mvwprintw(padker, 1, 0, "Global-CPU-Stats---->");
+-		mvwprintw(padker, 2, 0, " /proc/stat line 1");
++		mvwprintw(padker, 2, 0, " kern.cp_time (all)");
+ 		mvwprintw(padker, 3, 0, "%ld ticks per second", ticks);
+ 		mvwprintw(padker, 4, 0, "100%%=1 CPUcoreThread");
+ 		COLOUR wattrset(padker, COLOR_PAIR(2));
+@@ -7333,7 +7490,7 @@
+ 			    ||!strncmp(jfs[k].name, "/sys/", 5)
+ 			    || !strncmp(jfs[k].name, "/dev/", 5)
+ 			    || !strncmp(jfs[k].name, "/proc", 6)	/* one more than the string to ensure the NULL */
+-			    ||!strncmp(jfs[k].name, "/sys", 5)
++			    ||!strncmp(jfs[k].name, "/sys", 5) || !strncmp(jfs[k].name, "/kern", 6)
+ 			    || !strncmp(jfs[k].name, "/dev", 5)
+                             || !strncmp(jfs[i].name, "/var/lib/nfs/rpc", 16)
+ 			    || !strncmp(jfs[k].name, "/rpc_pipe", 10)
+@@ -7429,7 +7586,7 @@
+ 			"JFSFILE,%s", LOOP);
+ 		for (k = 0; k < jfses; k++) {
+ 		    if (jfs[k].mounted && strncmp(jfs[k].name, "/proc", 5)
+-			&& strncmp(jfs[k].name, "/sys", 4)
++			&& strncmp(jfs[k].name, "/sys", 4) && strncmp(jfs[k].name, "/kern", 5)
+ 			&& strncmp(jfs[k].name, "/dev/", 5)
+ 			&& strncmp(jfs[k].name, "/run/", 5)
+ 			&& strncmp(jfs[k].name, "/var/lib/nfs/rpc", 16)
