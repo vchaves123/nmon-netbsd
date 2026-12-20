@@ -386,6 +386,11 @@ static FILE *nb_gen_cpuinfo(void)
 	fprintf(f, "model name\t: %s\n", brand);
 	fprintf(f, "cpu MHz\t\t: %.3f\n", (double) tsc / 1.0e6);
 	fprintf(f, "bogomips\t: %.2f\n", (double) tsc / 1.0e6 * 2.0);
+	/* The kernel does not report topology; assume one chip with ncpu
+	 * cores and no SMT. Offsets match what nmon parses. */
+	fprintf(f, "physical id\t: 0\n");
+	fprintf(f, "siblings\t: %d\n", ncpu);
+	fprintf(f, "cpu cores\t: %d\n", ncpu);
 	fprintf(f, "\n");
     }
     rewind(f);

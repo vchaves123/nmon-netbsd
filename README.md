@@ -83,6 +83,8 @@ The Linux code paths are unchanged, but this port has **not** been build-tested 
 
 - Columns that NetBSD does not provide (syscalls, read/write counts) show `-1`.
   `iowait`, `steal` and `softirq` are always 0.
+- CPU topology is not reported by the NetBSD kernel, so nmon shows one chip with all CPUs as
+  cores and no hyperthreading (an assumption, not a measurement, especially inside a VM).
 - Disk wedges (`dk0`, `dk1`) are listed like Linux partitions, without a %busy value.
 - In an 80-column terminal the top screen is cramped (this is original nmon behaviour);
   120 columns or more is recommended.
