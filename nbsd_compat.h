@@ -186,7 +186,6 @@ static FILE *nb_gen_stat(void)
     int ncpu = nb_ncpu();
     int hz = nb_stathz();
     uint64_t tot[CPUSTATES];
-    uint64_t *per;
     size_t len;
     int i, c;
     struct uvmexp_sysctl u;
@@ -205,21 +204,18 @@ static FILE *nb_gen_stat(void)
 	    SC(tot[CP_USER]), SC(tot[CP_NICE]), SC(tot[CP_SYS]),
 	    SC(tot[CP_IDLE]), SC(tot[CP_INTR]));
 
-    per = calloc((size_t) ncpu * CPUSTATES, sizeof(uint64_t));
-    if (per) {
-	len = (size_t) ncpu * CPUSTATES * sizeof(uint64_t);
-	if (sysctlbyname("kern.cp_times", per, &len, NULL, 0) == -1)
-	    memset(per, 0, (size_t) ncpu * CPUSTATES * sizeof(uint64_t));
-	for (i = 0; i < ncpu; i++) {
-	    uint64_t *s = &per[i * CPUSTATES];
-	    fprintf(f, "cpu%d %llu %llu %llu %llu 0 %llu 0 0 0 0\n", i,
-		    SC(s[CP_USER]), SC(s[CP_NICE]), SC(s[CP_SYS]),
-		    SC(s[CP_IDLE]), SC(s[CP_INTR]));
-	}
-	free(per);
-    } else {
-	for (i = 0; i < ncpu; i++)
-	    fprintf(f, "cpu%d 0 0 0 0 0 0 0 0 0 0\n", i);
+    /* per-CPU times: NetBSD takes the CPU number as an extra MIB level */
+    for (i = 0; i < ncpu; i++) {
+	int mib[3] = { CTL_KERN, KERN_CP_TIME, i };
+	uint64_t s[CPUSTATES];
+
+	memset(s, 0, sizeof(s));
+	len = sizeof(s);
+	if (sysctl(mib, 3, s, &len, NULL, 0) == -1)
+	    memset(s, 0, sizeof(s));
+	fprintf(f, "cpu%d %llu %llu %llu %llu 0 %llu 0 0 0 0\n", i,
+		SC(s[CP_USER]), SC(s[CP_NICE]), SC(s[CP_SYS]),
+		SC(s[CP_IDLE]), SC(s[CP_INTR]));
     }
 
     nb_uvmexp(&u);
