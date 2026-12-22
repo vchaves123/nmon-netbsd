@@ -2724,7 +2724,24 @@ void init_pairs()
     COLOUR init_pair((short) 12, (short) 0, (short) 6);	/* Cyan background, cyan text */
 }
 
-/* Signal handler 
+#ifdef __NetBSD__
+/* set by SIGWINCH; the main loop does the curses work */
+static volatile sig_atomic_t nb_winch = 0;
+
+static void nb_resize(void)
+{
+    struct winsize ws;
+
+    nb_winch = 0;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0 &&
+	ws.ws_col > 0)
+	resizeterm(ws.ws_row, ws.ws_col);
+    clearok(curscr, TRUE);
+    clear();
+}
+#endif
+
+/* Signal handler
  * SIGUSR1 or 2 is used to stop nmon cleanly
  * SIGWINCH is used when the window size is changed
  */
@@ -2748,6 +2765,12 @@ void interrupt(int signum)
 	return;
     }
     if (signum == SIGWINCH) {
+#ifdef __NetBSD__
+	/* a second initscr() leaves the pads blank on NetBSD curses */
+	nb_winch = 1;
+	signal(SIGWINCH, interrupt);
+	return;
+#endif
 	CURSE endwin();		/* stop + start curses so it works out the # of row and cols */
 	CURSE initscr();
 	CURSE cbreak();
@@ -4394,7 +4417,15 @@ int main(int argc, char **argv)
                                         wprintw(pad," "); \
                                         wattroff(pad,A_STANDOUT); }
 
+#ifdef __NetBSD__
+/* NetBSD curses copies only changed pad lines, so mark all after a clear */
+#define NB_TOUCH(pad) touchwin(pad);
+#else
+#define NB_TOUCH(pad)
+#endif
+
 #define DISPLAY(pad,rows) { \
+                        NB_TOUCH(pad) \
                         if(x+2+(rows)>LINES)\
                                 pnoutrefresh(pad, 0,0,x,1,LINES-2, COLS-2); \
                         else \
@@ -5177,6 +5208,10 @@ int main(int argc, char **argv)
 
     /* Main loop of the code */
     for (loop = 1;; loop++) {
+#ifdef __NetBSD__
+	if (nb_winch && cursed)
+	    nb_resize();
+#endif
 	/* Save the time and work out how long we were actually asleep
 	 * Do this as early as possible and close to reading the CPU statistics in /proc/stat
 	 */

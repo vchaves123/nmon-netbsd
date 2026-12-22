@@ -1,5 +1,5 @@
---- upstream/lmon16s.c	2026-12-20 02:12:30.424664300 -0300
-+++ nmon_nb.c	2026-12-20 02:12:30.344238200 -0300
+--- upstream/lmon16s.c
++++ nmon_nb.c
 @@ -19,6 +19,13 @@
   */
  
@@ -113,7 +113,46 @@
  	if (ret == 0) {
  	    disk_mode = DISK_MODE_DISKSTATS;
  	} else {
-@@ -3244,11 +3293,31 @@
+@@ -2675,7 +2724,24 @@
+     COLOUR init_pair((short) 12, (short) 0, (short) 6);	/* Cyan background, cyan text */
+ }
+ 
+-/* Signal handler 
++#ifdef __NetBSD__
++/* set by SIGWINCH; the main loop does the curses work */
++static volatile sig_atomic_t nb_winch = 0;
++
++static void nb_resize(void)
++{
++    struct winsize ws;
++
++    nb_winch = 0;
++    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0 &&
++	ws.ws_col > 0)
++	resizeterm(ws.ws_row, ws.ws_col);
++    clearok(curscr, TRUE);
++    clear();
++}
++#endif
++
++/* Signal handler
+  * SIGUSR1 or 2 is used to stop nmon cleanly
+  * SIGWINCH is used when the window size is changed
+  */
+@@ -2699,6 +2765,12 @@
+ 	return;
+     }
+     if (signum == SIGWINCH) {
++#ifdef __NetBSD__
++	/* a second initscr() leaves the pads blank on NetBSD curses */
++	nb_winch = 1;
++	signal(SIGWINCH, interrupt);
++	return;
++#endif
+ 	CURSE endwin();		/* stop + start curses so it works out the # of row and cols */
+ 	CURSE initscr();
+ 	CURSE cbreak();
+@@ -3244,11 +3316,31 @@
  {
      int i;
      struct stat stat_buffer;
@@ -145,7 +184,7 @@
  	if (jfs_loaded == 0) {
  	    mfp = setmntent("/etc/mtab", "r");
  	    for (i = 0; i < JFSMAX && (mp = getmntent(mfp)) != NULL; i++) {
-@@ -3263,6 +3332,7 @@
+@@ -3263,6 +3355,7 @@
  	    jfs_loaded = 1;
  	    jfses = i;
  	}
@@ -153,7 +192,7 @@
  
  	/* 1st or later time - just reopen the mount points */
  	for (jfses = 0, i = 0; i < JFSMAX && jfs[i].name[0] != 0; i++) {
-@@ -3724,6 +3794,7 @@
+@@ -3724,6 +3817,7 @@
  }
  
  
@@ -161,7 +200,7 @@
  int proc_procsinfo(int pid, int index)
  {
      FILE *fp;
-@@ -4004,6 +4075,88 @@
+@@ -4004,6 +4098,88 @@
      closedir(procdir);
      return count;
  }
@@ -250,7 +289,23 @@
  
  /* --- */
  
-@@ -4698,7 +4851,11 @@
+@@ -4241,7 +4417,15 @@
+                                         wprintw(pad," "); \
+                                         wattroff(pad,A_STANDOUT); }
+ 
++#ifdef __NetBSD__
++/* NetBSD curses copies only changed pad lines, so mark all after a clear */
++#define NB_TOUCH(pad) touchwin(pad);
++#else
++#define NB_TOUCH(pad)
++#endif
++
+ #define DISPLAY(pad,rows) { \
++                        NB_TOUCH(pad) \
+                         if(x+2+(rows)>LINES)\
+                                 pnoutrefresh(pad, 0,0,x,1,LINES-2, COLS-2); \
+                         else \
+@@ -4698,7 +4882,11 @@
  	    if(using_stdout == 0)
  		close(1);
  	    close(2);
@@ -262,7 +317,7 @@
  	    signal(SIGHUP, SIG_IGN);	/* ignore hangups */
  	}
  	/* Do the nmon_start activity early on */
-@@ -4875,7 +5032,7 @@
+@@ -4875,7 +5063,7 @@
      	    fprintf(fp, "JFSFILE,JFS Filespace %%Used %s", hostname);
      	    for (k = 0; k < jfses; k++) {
  	        if (jfs[k].mounted && strncmp(jfs[k].name, "/proc", 5)
@@ -271,7 +326,7 @@
  		    && strncmp(jfs[k].name, "/run/", 5)
  		    && strncmp(jfs[k].name, "/dev/", 5)
  		    && strncmp(jfs[k].name, "/var/lib/nfs/rpc", 16)
-@@ -5012,7 +5169,7 @@
+@@ -5012,7 +5200,7 @@
      /* To get the pointers setup */
      /* Was already done earlier, DONT'T switch back here to the old pointer! - switcher(); */
      /*checkinput(); */
@@ -280,7 +335,18 @@
      fflush(NULL);
  #ifdef POWER
      lparcfg.timebase = -1;
-@@ -5337,7 +5494,7 @@
+@@ -5020,6 +5208,10 @@
+ 
+     /* Main loop of the code */
+     for (loop = 1;; loop++) {
++#ifdef __NetBSD__
++	if (nb_winch && cursed)
++	    nb_resize();
++#endif
+ 	/* Save the time and work out how long we were actually asleep
+ 	 * Do this as early as possible and close to reading the CPU statistics in /proc/stat
+ 	 */
+@@ -5337,7 +5529,7 @@
  
  	    BANNER(padres, "Resources Linux & Processor");
  	    COLOUR wattrset(padres, COLOR_PAIR(2));
@@ -289,7 +355,7 @@
  	    mvwprintw(padres, 2, 4, "Build: %s", proc[P_VERSION].line[1]);
  	    mvwprintw(padres, 3, 4, "Release  : %s", uts.release);
  	    mvwprintw(padres, 4, 4, "Version  : %s", uts.version);
-@@ -6443,7 +6600,7 @@
+@@ -6443,7 +6635,7 @@
  
  
  		mvwprintw(padmem, 5, 1,
@@ -298,7 +364,7 @@
  #ifndef SMALLMEM
  		mvwprintw(padmem, 6, 1,
  			  "                       Cached=%10.1f     Active=%10.1f",
-@@ -6797,7 +6954,7 @@
+@@ -6797,7 +6989,7 @@
  #define BOOTCOL 55
  		COLOUR wattrset(padker, COLOR_PAIR(1));
  		mvwprintw(padker, 1, 0, "Global-CPU-Stats---->");
@@ -307,7 +373,7 @@
  		mvwprintw(padker, 3, 0, "%ld ticks per second", ticks);
  		mvwprintw(padker, 4, 0, "100%%=1 CPUcoreThread");
  		COLOUR wattrset(padker, COLOR_PAIR(2));
-@@ -7333,7 +7490,7 @@
+@@ -7333,7 +7525,7 @@
  			    ||!strncmp(jfs[k].name, "/sys/", 5)
  			    || !strncmp(jfs[k].name, "/dev/", 5)
  			    || !strncmp(jfs[k].name, "/proc", 6)	/* one more than the string to ensure the NULL */
@@ -316,7 +382,7 @@
  			    || !strncmp(jfs[k].name, "/dev", 5)
                              || !strncmp(jfs[i].name, "/var/lib/nfs/rpc", 16)
  			    || !strncmp(jfs[k].name, "/rpc_pipe", 10)
-@@ -7429,7 +7586,7 @@
+@@ -7429,7 +7621,7 @@
  			"JFSFILE,%s", LOOP);
  		for (k = 0; k < jfses; k++) {
  		    if (jfs[k].mounted && strncmp(jfs[k].name, "/proc", 5)
