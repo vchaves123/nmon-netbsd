@@ -77,7 +77,11 @@ Set one. It is not shown while you type.
 
 ## 5. Network
 
-In the configuration menu choose **Configure network**, then select your interface.
+After the root password the installer shows its **configuration menu**. You will come back to it after each item, until you choose *Finished configuring*.
+
+![Configuration menu](install/17-config-menu.png)
+
+Choose `a: Configure network`, then select your interface.
 
 ![Interface](install/18-net-device.png)
 
@@ -105,7 +109,11 @@ Answer **Yes** again to save it to `/etc`.
 
 ## 6. Shell, SSH and time
 
-Back in the configuration menu, change **Root shell** to `/bin/ksh`.
+After saving the network settings you are back in the configuration menu.
+
+![Back in the configuration menu](install/25-config-after-net.png)
+
+Change **Root shell** to `/bin/ksh`.
 
 ![Root shell](install/26-root-shell-ksh.png)
 
@@ -120,7 +128,7 @@ Leave **xdm** off (see [the note about graphics](#a-word-about-the-graphical-env
 
 ## 7. Add a user
 
-Choose **Add a user** and type a name.
+Back in the configuration menu, choose **Add a user** and type a name.
 
 ![User name](install/28-add-user.png)
 
