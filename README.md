@@ -59,6 +59,8 @@ Other architectures and NetBSD versions have not been tested. Reports and patche
 
 ## Build and run
 
+New to NetBSD? See the [step-by-step installation guide](docs/INSTALL-NetBSD.md).
+
 ```sh
 make -f Makefile.netbsd
 ./nmon                                    # interactive; keys: c m d n j k t l u ...
