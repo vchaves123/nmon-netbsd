@@ -4418,8 +4418,8 @@ int main(int argc, char **argv)
                                         wattroff(pad,A_STANDOUT); }
 
 #ifdef __NetBSD__
-/* NetBSD curses copies only changed pad lines, so mark all after a clear */
-#define NB_TOUCH(pad) touchwin(pad);
+/* NetBSD curses copies only changed pad lines, so mark all after a clear; pads are NULL with -f */
+#define NB_TOUCH(pad) if (pad) touchwin(pad);
 #else
 #define NB_TOUCH(pad)
 #endif
